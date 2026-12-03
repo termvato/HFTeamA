@@ -47,26 +47,16 @@ def create_app(hub: StateHub, rig: Any, token: str | None = None) -> FastAPI:
     def answer(
         name: str, arm: str | None, ok: bool, message: str, status: int = 200
     ) -> JSONResponse:
+        """Write the command to the audit log, note it on the feed if accepted, and reply."""
         cid = f"c{next(ids)}"
+        entry = dict(t=time.time(), id=cid, name=name, arm=arm, accepted=ok, message=message)
         with audit.open("a") as f:
-            f.write(
-                json.dumps(
-                    {
-                        "t": time.time(),
-                        "id": cid,
-                        "name": name,
-                        "arm": arm,
-                        "accepted": ok,
-                        "message": message,
-                    }
-                )
-                + "\n"
-            )
+            f.write(json.dumps(entry) + "\n")
         if ok:
             hub.note(message)
         return JSONResponse(
             {"accepted": ok, "message": message, "command_id": cid},
-            status_code=status if not ok else 200,
+            status_code=200 if ok else status,
         )
 
     def refuse(name: str, arm: str | None, message: str, status: int = 409) -> JSONResponse:

@@ -128,6 +128,7 @@ class StateHub:
         self._events: list[Event] = []
         self._offset = 0
         self._lock = threading.Lock()
+        self._port_cache: tuple[float, dict[str, str]] = (0.0, {})
         self.notes: list[dict[str, Any]] = []  # command lines for the feed, newest first
 
     # ------------------------------------------------------------------ event log
@@ -154,8 +155,6 @@ class StateHub:
             self._tail()
             return [(i + 1, e) for i, e in enumerate(self._events) if i + 1 > after]
 
-    _port_cache: tuple[float, dict[str, str]] = (0.0, {})
-
     def _ports(self) -> dict[str, str]:
         """USB serial -> port name (COM3, /dev/ttyACM0), at most every 2 s. Display only."""
         at, ports = self._port_cache
@@ -171,10 +170,10 @@ class StateHub:
         return ports
 
     def note(self, text: str, level: str = "info") -> None:
+        """A command's line for the feed (the last 10 are kept)."""
+        line = {"text": text, "level": level, "wall": self.clock.time()}
         with self._lock:
-            self.notes = [{"text": text, "level": level, "wall": self.clock.time()}, *self.notes][
-                :10
-            ]
+            self.notes = [line, *self.notes][:10]
 
     # ------------------------------------------------------------------ config and state
 
@@ -292,17 +291,16 @@ class StateHub:
             else:
                 node = "known"
             run = snap["runs"].get(busy) if busy else None
-            colour = self.table.get(arm, {}).get("color") or PALETTE[i % len(PALETTE)]
+            table = self.table.get(arm, {})
+            pair = self.pairs.get(arm, {})
             items.append(
                 {
                     "arm_id": arm,
-                    "label": self.table.get(arm, {}).get("label", ""),
-                    "color": colour,
-                    "pair": self.pairs.get(arm, {}).get("pair"),
-                    "serial": self.pairs.get(arm, {}).get("serial"),
-                    "port": ports.get(self.pairs.get(arm, {}).get("serial", ""))
-                    if arm in present
-                    else None,
+                    "label": table.get("label", ""),
+                    "color": table.get("color") or PALETTE[i % len(PALETTE)],
+                    "pair": pair.get("pair"),
+                    "serial": pair.get("serial"),
+                    "port": ports.get(pair.get("serial", "")) if arm in present else None,
                     "node_state": node,
                     "arm_state": state_word,
                     "backend": getattr(worker, "backend", self.backend) if worker else self.backend,
@@ -335,9 +333,7 @@ class StateHub:
             head, detail = replan_text(sc.replanning)
             replanning = {"head": head, "detail": detail}
         phase = sc.phase
-        if not snap[
-            "started"
-        ]:  # before Go: ready only with an arm in; no arm = nothing to estimate
+        if not snap["started"]:  # before Go: ready only with an arm in; no arm, nothing to estimate
             phase = "estimate" if joined else "empty"
         return {
             "run": {
