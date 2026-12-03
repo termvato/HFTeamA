@@ -1,6 +1,6 @@
 """Re-scan: the camera notices new, moved or vanished objects mid-run and the steps follow.
 
-Call it with a fresh SAM-6D scene (built with previous=the last scene, so ids carry over).
+Call it with a fresh scene (built with previous=the last scene, so ids carry over).
 Only objects outside the bins are work. Rules:
 - An object with a running or finished step is left alone (running work is never preempted).
 - Object gone (or put in a bin by hand): its pending steps are dropped.

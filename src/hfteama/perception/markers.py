@@ -101,6 +101,18 @@ def _project(p: np.ndarray, others: list[int], ref_pts: np.ndarray, sq: np.ndarr
     return np.c_[f * P[:, 0] / P[:, 2] + c[0], f * P[:, 1] / P[:, 2] + c[1]]
 
 
+def calibrate_table(image: Any, markers: dict[str, Any]) -> MarkerCalibration:
+    """calibrate_from_markers with a table file's "markers" section: size_m, dictionary and,
+    optionally, reference_id and table_ids (configs/hacklab_table.json)."""
+    return calibrate_from_markers(
+        np.asarray(image),
+        markers["size_m"],
+        markers.get("reference_id"),
+        dictionary=markers["dictionary"],
+        only_ids=markers.get("table_ids"),
+    )
+
+
 def calibrate_from_markers(
     image: Any,
     marker_size_m: float,

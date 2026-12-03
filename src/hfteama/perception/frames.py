@@ -90,6 +90,14 @@ class Calibration:
         p = o + t * d
         return (float(p[0]), float(p[1]), float(p[2]))
 
+    def table_to_pixel(self, x: float, y: float, z: float = 0.0) -> tuple[float, float]:
+        """Pixel (u, v), at the calibrated image size, of the table-frame point (x, y, z)."""
+        if self.K is None:
+            raise ValueError("camera intrinsics K missing from the calibration")
+        p = np.linalg.inv(self.T_table_cam) @ np.array([x, y, z, 1.0])
+        u, v, w = np.asarray(self.K, float) @ p[:3]
+        return float(u / w), float(v / w)
+
     @classmethod
     def from_base(cls, arm: ArmNode, T_base_cam: np.ndarray, **kw: object) -> Calibration:
         return cls(base_transform(arm) @ np.asarray(T_base_cam, float), **kw)

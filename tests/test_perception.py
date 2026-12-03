@@ -70,6 +70,8 @@ def test_camera_example_maps_to_table_frame() -> None:
     assert cal.pixel_to_table(380, 300, 0.0) == pytest.approx((0.55, 0.10, 0.0))
     assert cal.pixel_to_table(760, 600, 0.0, (1280, 960)) == pytest.approx((0.55, 0.10, 0.0))
     assert cal.on_table((0.5, 0.2)) and not cal.on_table((1.5, 0.2))
+    # and back: a table point -> its pixel at the calibrated size
+    assert cal.table_to_pixel(0.55, 0.10) == pytest.approx((380.0, 300.0))
 
 
 def test_base_yaw_rotates_camera_frame() -> None:

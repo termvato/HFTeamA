@@ -20,18 +20,9 @@ def dshow_name(device: str) -> str:
     is listed as "c922 Pro Stream Webcam" on some laptops, and ffmpeg wants it exact)."""
     if sys.platform != "win32":
         return device
-    import re
+    from hfteama.vision.camera import dshow_devices
 
-    import imageio_ffmpeg
-
-    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-list_devices", "true",
-           "-f", "dshow", "-i", "dummy"]  # fmt: skip
-    try:
-        err = subprocess.run(cmd, capture_output=True, timeout=10).stderr.decode(errors="replace")
-    except (OSError, subprocess.TimeoutExpired):
-        return device
-    names = re.findall(r'"([^"]+)" \(video\)', err)
-    return next((n for n in names if n.lower() == device.lower()), device)
+    return next((n for n in dshow_devices() if n.lower() == device.lower()), device)
 
 
 def grab(device: str, size: tuple[int, int] = (1920, 1080), settle_s: float = 2.0) -> Image.Image:
@@ -51,14 +42,22 @@ def grab(device: str, size: tuple[int, int] = (1920, 1080), settle_s: float = 2.
 
 
 def load(src: str) -> Image.Image:
-    """A frame from a file, or the first JPEG of an http(s) MJPEG stream / snapshot URL."""
+    """A frame from a file, or the first JPEG of an http(s) snapshot URL or MJPEG stream (read
+    only until that frame is complete, at most 5 MB)."""
     if not src.startswith(("http://", "https://")):
         return Image.open(src).convert("RGB")
+    buf = b""
     with urllib.request.urlopen(src, timeout=10) as r:
-        buf = r.read(5_000_000)
-    s = buf.find(b"\xff\xd8")
-    e = buf.find(b"\xff\xd9", s + 2)
-    return Image.open(io.BytesIO(buf[s : e + 2])).convert("RGB")
+        while len(buf) < 5_000_000:
+            chunk = r.read(65536)
+            if not chunk:
+                break
+            buf += chunk
+            start = buf.find(b"\xff\xd8")
+            end = buf.find(b"\xff\xd9", start + 2) if start >= 0 else -1
+            if end >= 0:
+                return Image.open(io.BytesIO(buf[start : end + 2])).convert("RGB")
+    raise ValueError(f"no JPEG frame from {src}")
 
 
 class CameraFeed:

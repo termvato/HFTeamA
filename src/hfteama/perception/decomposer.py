@@ -1,6 +1,7 @@
 """Decomposer: camera + Go -> categories -> steps (a task graph in the format on main).
 
-1. SAM-6D gives the objects and their table-frame poses (perception.scene).
+1. A detector (tags on the boxes, perception.tags, or the VLM's pointing, perception.pointing)
+   gives the objects and their table-frame poses (perception.scene).
 2. The VLM sees the image with object ids drawn on it and decides the categories and which
    object goes to which bin. It never chooses arms, positions or timings.
 3. The answer is validated (format, known ids, one bin per category, every object assigned);

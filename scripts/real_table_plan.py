@@ -1,7 +1,7 @@
 """Real table, dry run: top camera -> marker calibration -> object positions (tags on the boxes,
-or Qwen pointing) -> reachability
--> executor split across the arms. The executor runs fake workers (no motion) standing in for the
-real arms, so this checks perception and planning end to end before any arm moves.
+or Qwen pointing) -> reachability -> executor split across the arms. The executor runs fake
+workers (no motion) standing in for the real arms, so this checks perception and planning end to
+end before any arm moves.
 
     python scripts/real_table_plan.py --device "HD Pro Webcam C920"      # grab a frame (ffmpeg)
     python scripts/real_table_plan.py --image frame.jpg                    # or a file / stream URL
@@ -16,13 +16,13 @@ Needs: pip install -e ".[vlm,camera]".
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-import numpy as np
 from PIL import ImageDraw
 
 from hfteama.arms.fake import FakeArm
@@ -43,8 +43,7 @@ from hfteama.perception import (
     tag_sorting,
 )
 from hfteama.perception.camera import grab, load
-from hfteama.perception.markers import calibrate_from_markers
-from hfteama.perception.tags import tag_yaw_deg
+from hfteama.perception.markers import calibrate_table
 from hfteama.registry import load_catalog, resolve
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,8 +75,6 @@ def main() -> int:
     )
     a = ap.parse_args()
 
-    import json
-
     cfg = json.loads(Path(a.table).read_text())
     if a.image:
         img = load(a.image)
@@ -86,14 +83,7 @@ def main() -> int:
     else:
         ap.error("give --device or --image")
 
-    mk = cfg["markers"]
-    m = calibrate_from_markers(
-        np.asarray(img),
-        mk["size_m"],
-        mk.get("reference_id"),
-        dictionary=mk["dictionary"],
-        only_ids=mk.get("table_ids"),
-    )
+    m = calibrate_table(img, cfg["markers"])
     cal = m.calib
     print("calibration:", m.summary(), sep="\n")
     arms = list(load_catalog(a.table).values())
@@ -105,18 +95,12 @@ def main() -> int:
     if a.detector == "tags" and "tags" not in cfg:
         ap.error(f'--detector tags needs a "tags" section in {a.table}')
     tag_cfg = TagConfig.from_dict(cfg["tags"]) if use_tags else None
-    # every box listed with a bin, and only listed boxes counted: the plan needs no VLM
-    no_vlm = (
-        tag_cfg is not None
-        and tag_cfg.only_listed
-        and bool(tag_cfg.boxes)
-        and all(b.bin for b in tag_cfg.boxes.values())
-    )
+    no_vlm = tag_cfg is not None and tag_cfg.sorts_without_vlm
 
     vlm = None if no_vlm else QwenVLM(max_image_side=a.image_side)
     try:
         if tag_cfg is not None:
-            same = tag_cfg.dictionary == mk["dictionary"]
+            same = tag_cfg.dictionary == cfg["markers"]["dictionary"]
             det = TagDetector(cal, tag_cfg, ignore_ids=m.markers if same else ())
             name = f"tags ({tag_cfg.dictionary})"
         else:
@@ -131,7 +115,7 @@ def main() -> int:
                 f"{'' if r.reaches(o.xyz) else ' (out of reach)'}"
                 for r in arms
             )
-            yaw = f" yaw {tag_yaw_deg(o.quat_wxyz):+.0f} deg" if tag_cfg is not None else ""
+            yaw = f" yaw {o.yaw_deg:+.0f} deg" if tag_cfg is not None else ""  # a tag has a yaw
             print(f"  {o.id} {o.label!r:16} ({o.xyz[0]:+.3f}, {o.xyz[1]:+.3f}) m{yaw}{dist}")
         if det.dropped:
             print("  dropped:", det.dropped)
@@ -181,11 +165,7 @@ def main() -> int:
                 print(f"  {arm}: {', '.join(objs)}")
 
     colour = {r.arm_id: PALETTE[k % len(PALETTE)] for k, r in enumerate(arms)}
-
-    def px(x: float, y: float, z: float = 0.0) -> tuple[float, float]:
-        q = cal.K @ (np.linalg.inv(cal.T_table_cam) @ np.array([x, y, z, 1.0]))[:3]
-        return (q[0] / q[2], q[1] / q[2])
-
+    px = cal.table_to_pixel
     draw = ImageDraw.Draw(img)
     for r in arms:
         cx, cy = r.pan_axis_xy

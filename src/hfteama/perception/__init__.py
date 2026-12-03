@@ -3,6 +3,8 @@
 Camera + Go -> categories -> steps; a camera check after each step; a re-scan when the scene
 changes. Zero-shot (no training): fixed answer format, validator, retry.
 
+- camera.py      frames from the top camera (ffmpeg), a file or a stream URL; the shared feed
+- markers.py     camera pose and focal length from the ArUco markers on the table
 - frames.py      camera frame -> table frame (camera pose in the base frame, intrinsics K)
 - pointing.py    VLMPointDetector: the VLM points at objects, pixels projected onto the table
 - tags.py        TagDetector: AprilTag/ArUco tags on the boxes give position, yaw and id
@@ -13,6 +15,8 @@ changes. Zero-shot (no training): fixed answer format, validator, retry.
 - decomposer.py  categories (VLM) -> pick/place steps in the task-graph format on main
 - check.py       StepChecker: did this step visibly succeed?
 - rescan.py      new / moved / vanished objects -> updated task graph
+- live.py        the demo runner's hooks: plan from the camera, step check, re-scan
+- boxes.py       Qwen over the sorter's tag-located boxes: categories and the place check
 
 Output feeds registry.resolve() (allowed_arms, BLOCKED), then the scheduler.
 """

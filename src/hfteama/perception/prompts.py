@@ -1,45 +1,17 @@
-"""Prompts for the decomposer (categories) and the step check. Zero-shot: fixed answer format,
-one in-context example, validator with retry. The VLM only references object and bin ids; the
-positions come from SAM-6D, never from the model."""
+"""Prompts for the VLM: pointing at objects, the decomposer (categories) and the step check.
+Zero-shot: fixed answer format, one in-context example, validator with retry. In the sort prompt
+the VLM only references object and bin ids; positions come from the detector, never from it."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from typing import Any
 
 SYSTEM = (
     "You are the vision module of a robot sorting cell. You look at a top-down photo of a table "
     "and decide how the objects should be sorted into bins. You do not control the robots. "
     "Answer with one JSON object only, no other text."
 )
-
-SORT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "required": ["categories", "assignments"],
-    "properties": {
-        "categories": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["name", "rule", "bin"],
-                "properties": {
-                    "name": {"type": "string"},
-                    "rule": {"type": "string"},
-                    "bin": {"type": "string"},
-                },
-            },
-        },
-        "assignments": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["object", "category"],
-                "properties": {"object": {"type": "string"}, "category": {"type": "string"}},
-            },
-        },
-    },
-}
 
 _EXAMPLE = {
     "categories": [
@@ -51,16 +23,6 @@ _EXAMPLE = {
         {"object": "obj_02", "category": "blue"},
         {"object": "obj_03", "category": "red"},
     ],
-}
-
-CHECK_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "required": ["done", "confidence"],
-    "properties": {
-        "done": {"type": "boolean"},
-        "confidence": {"type": "number"},
-        "reason": {"type": "string"},
-    },
 }
 
 
