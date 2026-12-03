@@ -17,11 +17,10 @@
 
   // body: printed parts; edge: their outline; color / colorDark: swatches, lanes, reach circles.
   const NODES = {
-    vato_follower: { name: 'Arm Node A', short: 'A', finish: 'Green SO-101 (hacklab)', body: '#2e8b57', edge: '#1b5a37', color: '#2e8b57', colorDark: '#4fbf80' },
-    rakesh_follower: { name: 'Arm Node B', short: 'B', finish: 'Black SO-101 (rakesh)', body: '#23272c', edge: '#59626b', color: '#23272c', colorDark: '#8b949e' },
-    third_follower: { name: 'Arm Node C', short: 'C', finish: 'Blue SO-101', body: '#3b6fb6', edge: '#264c80', color: '#3b6fb6', colorDark: '#6f9fe0' },
+    vato_follower: { name: 'Arm Node A', finish: 'Green SO-101 (hacklab)', body: '#2e8b57', edge: '#1b5a37', color: '#2e8b57', colorDark: '#4fbf80' },
+    rakesh_follower: { name: 'Arm Node B', finish: 'Black SO-101 (rakesh)', body: '#23272c', edge: '#59626b', color: '#23272c', colorDark: '#8b949e' },
+    third_follower: { name: 'Arm Node C', finish: 'Blue SO-101', body: '#3b6fb6', edge: '#264c80', color: '#3b6fb6', colorDark: '#6f9fe0' },
   };
-  O.NODES = NODES;
 
   O.isDark = function () {
     const t = document.documentElement.dataset.theme;
@@ -36,7 +35,7 @@
     return O.isDark() ? n.colorDark : n.color;
   };
 
-  // "Arm rakesh_follower joined" -> "Arm Node A joined", in feed lines and messages.
+  // "Arm vato_follower joined" -> "Arm Node A joined", in feed lines and messages.
   const RX = new RegExp(`(?:\\b[Aa]rm\\s+)?\\b(${Object.keys(NODES).join('|')})\\b`, 'g');
   O.rename = (s) => String(s == null ? '' : s).replace(RX, (_, id) => NODES[id].name);
 
@@ -47,9 +46,18 @@
   const L2 = 135; // elbow -> wrist
   const LIFT_OFFSET = 0.15; // the upper arm's bend in the model, as in demo.js
   const REST = [0, -1.6, 1.6, 1.0, 0, 0.3];
-  O.REST_Q = REST;
 
-  const GRIP = [-0.174533, 1.7453292];
+  // Menagerie SO-101 joint limits [rad], same as src/hfteama/arms/kinematics.py LIMITS_RAD.
+  const LIMITS = [
+    [-1.91986, 1.91986], // shoulder_pan
+    [-1.7453293, 1.7453293], // shoulder_lift
+    [-1.69, 1.69], // elbow_flex
+    [-1.658063, 1.658063], // wrist_flex
+    [-2.7438473, 2.8412063], // wrist_roll
+    [-0.174533, 1.7453292], // gripper
+  ];
+  O.LIMITS = LIMITS;
+  const GRIP = LIMITS[5];
 
   const SKELETON = `
     <rect class="a-floor" x="-400" y="0" width="900" height="60"/>

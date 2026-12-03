@@ -8,9 +8,9 @@
 (function () {
   'use strict';
   const O = (window.Orchestra = window.Orchestra || {});
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = (s) => O.esc(s); // js/app.js
   const FALLBACK = ['#3b6fb6', '#8a5cb8', '#c77c2e', '#2a8a8a', '#b3403a'];
-  const nm = (id) => (O.armName ? O.armName(id) : id);
+  const nm = O.armName; // js/arm.js
 
   function armColours(m) {
     const out = {};
@@ -67,7 +67,6 @@
       ? `<text x="${(x0 + x1) / 2}" y="${y}" class="${cls}" text-anchor="middle">${esc(b.task)}</text>` : '');
     plan.forEach((b) => {
       const y = Y(b.arm);
-      if (y == null) return;
       const x0 = X(b.start);
       const x1 = Math.max(x0 + 2, X(b.end));
       out.push(`<rect x="${x0}" y="${y + 4}" width="${x1 - x0}" height="${LANE - 8}" rx="3" class="g-plan"><title>${esc(b.task)} planned ${O.clock(b.start)} to ${O.clock(b.end)}</title></rect>`);
@@ -181,15 +180,9 @@
 
   // ------------------------------------------------------------------ render
 
-  function put(el, html) {
-    if (el._html !== html) {
-      el.innerHTML = html;
-      el._html = html;
-    }
-  }
-
   O.renderSchedule = function (m) {
     const $ = (id) => document.getElementById(id);
+    const put = O.setHTML; // js/app.js
     const wi = whatif(m);
     $('whatif').hidden = !wi;
     put($('whatif'), wi ? `<span class="wi-h">Whole batch with</span>${wi}` : '');
