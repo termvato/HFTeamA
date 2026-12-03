@@ -1,6 +1,6 @@
 /* Orchestra live source: the Orchestra API in the demo process (docs/ORCHESTRA_DASHBOARD.md,
- * section 5). GET /api/config, SSE on GET /api/stream (hello, state, event, joints, ik, command),
- * GET /api/tasks for the object chips, POST /api/... for commands.
+ * section 5). GET /api/config, SSE on GET /api/stream (state; joints and ik when the server sends
+ * them), GET /api/tasks for the object states, POST /api/... for commands.
  *
  * It turns the API's messages into the same screen model the demo source produces, so app.js does
  * not care where the data comes from.
@@ -47,7 +47,6 @@
     if (/assembl/i.test(task.name || '')) return { title: 'Assembly', subtitle: `${steps.length} steps` };
     return { title: task.name || 'Batch', subtitle: `${steps.length} steps` };
   }
-  O.taskTitle = taskTitle;
 
   function LiveSource(config, base) {
     base = base || '';
@@ -57,7 +56,6 @@
     let tasks = [];
     const joints = {};
     const ik = {};
-    const history = {};
     let connected = false;
     let updated = 0;
     let tasksTimer = null;
@@ -83,13 +81,11 @@
             elapsed: n.task_elapsed != null ? n.task_elapsed : null, estimate: n.task_estimate != null ? n.task_estimate : step.estimate } : null,
           held: held ? { task: held.id, label: held.label || held.object || held.id } : null,
           waiting_for: n.waiting_for || null,
-          heartbeat_age_s: n.heartbeat_age_s, joined_at: n.joined_at, left_at: n.left_at,
-          steps_ok: n.steps_ok || 0, steps_failed: n.steps_failed || 0, last_reason: n.last_reason, unblocked: n.unblocked || 0,
-          history: history[n.arm_id] || [], fail_armed: false,
+          heartbeat_age_s: n.heartbeat_age_s, left_at: n.left_at,
+          steps_ok: n.steps_ok || 0, steps_failed: n.steps_failed || 0, last_reason: n.last_reason,
           joints: j ? { q: j.q, stale: Date.now() - j.at > 2000 } : null,
           tcp: j && j.tcp ? j.tcp : null, target: null,
           ik: n.task && ik[n.arm_id] && ik[n.arm_id].task === n.task ? ik[n.arm_id] : null,
-          reach: (config.reach && config.reach[n.arm_id]) || null,
         };
       });
       const byStep = Object.fromEntries(tasks.map((t) => [t.id, t]));
@@ -128,7 +124,7 @@
         schedule: state.schedule || null,
         scene: state.scene || null,
         replanning: state.replanning || null,
-        counts: { known: state.nodes ? state.nodes.known : 0, connected: state.nodes ? state.nodes.connected : 0, joined: state.nodes ? state.nodes.joined : 0 },
+        counts: { known: state.nodes ? state.nodes.known : 0, joined: state.nodes ? state.nodes.joined : 0 },
         nodes,
         feed: (state.feed || []).map((x) => (typeof x === 'string' ? { t: null, text: x, level: /lost|fail|timeout/i.test(x) ? 'bad' : 'info' } : x)),
         allowed: Object.assign({ simulate_unplug: false, inject_failure: false }, config.commands || {}, {
@@ -166,7 +162,6 @@
       es = new EventSource(base + '/api/stream');
       es.onopen = () => { connected = true; emit(); };
       es.onerror = () => { connected = false; emit(); }; // EventSource reconnects with Last-Event-ID
-      on('hello', () => {});
       on('state', (s) => { state = s; updated = Date.now(); connected = true; emit(); });
       on('joints', (j) => {
         const at = Date.now();
@@ -174,17 +169,9 @@
         emit();
       });
       on('ik', (m) => { ik[m.arm] = m; emit(); });
-      on('event', (e) => {
-        if (e.kind === 'task_end' && e.arm) {
-          const h = (history[e.arm] = history[e.arm] || []);
-          h.unshift({ task: e.task, outcome: e.outcome === 'ok' ? 'ok' : 'failed' });
-          history[e.arm] = h.slice(0, 10);
-        }
-      });
     }
 
     return {
-      kind: 'live',
       start(onModel) {
         listener = onModel;
         open();

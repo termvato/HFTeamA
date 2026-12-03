@@ -41,8 +41,17 @@ from typing import Any
 
 import numpy as np
 
+from hfteama.perception.decomposer import (
+    Bin,
+    Category,
+    Decomposer,
+    Decomposition,
+    Sorting,
+    sort_steps,
+)
 from hfteama.perception.frames import Calibration
 from hfteama.perception.scene import Detection, Scene
+from hfteama.taskgraph import TaskGraph
 
 
 @dataclass(frozen=True)
@@ -79,6 +88,11 @@ class TagConfig:
             only_listed=bool(d.get("only_listed", False)),
             boxes=boxes,
         )
+
+    @property
+    def sorts_without_vlm(self) -> bool:
+        """Every box is listed with a bin and only listed boxes count: the plan needs no VLM."""
+        return self.only_listed and bool(self.boxes) and all(b.bin for b in self.boxes.values())
 
 
 def tag_key(tag_id: int) -> str:
@@ -147,54 +161,55 @@ class TagDetector:
         return out
 
 
-def tag_yaw_deg(quat_wxyz: tuple[float, float, float, float]) -> float:
-    """Yaw about table z of a SceneObject's orientation, degrees."""
-    w, x, y, z = quat_wxyz
-    return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+def _bin_category(bin_id: str) -> Category:
+    """The one category of the boxes the tag config sends to `bin_id`."""
+    return Category(f"to_{bin_id}", f"tags listed for {bin_id}", bin_id)
 
 
-def tag_sorting(scene: Scene, bins: list[Any], config: TagConfig, name: str = "sort") -> Any:
+def _check_bins(bin_ids: Iterable[str | None], bins: list[Bin]) -> None:
+    known = sorted(b.id for b in bins)
+    for bin_id in bin_ids:
+        if bin_id not in known:
+            raise ValueError(f"tag config names unknown bin {bin_id!r} (bins: {known})")
+
+
+def tag_sorting(
+    scene: Scene, bins: list[Bin], config: TagConfig, name: str = "sort"
+) -> Decomposition:
     """Plan straight from the config, no VLM: each listed box with a "bin" goes to that bin.
 
-    Returns a perception.decomposer.Decomposition (one category per bin). Boxes without a bin in
-    the config, and boxes already inside a bin, get no steps.
+    One category per bin. Boxes without a bin in the config, and boxes already inside a bin, get
+    no steps.
     """
-    from hfteama.perception.decomposer import Category, Decomposition, Sorting, sort_steps
-    from hfteama.taskgraph import TaskGraph
-
     by_id = {b.id: b for b in bins}
-    by_key = {tag_key(t): b for t, b in config.boxes.items() if b.bin}
-    for b in by_key.values():
-        if b.bin not in by_id:
-            raise ValueError(f"tag config names unknown bin {b.bin!r} (bins: {sorted(by_id)})")
+    by_key = {tag_key(t): b.bin for t, b in config.boxes.items() if b.bin}
+    _check_bins(by_key.values(), bins)
     categories: dict[str, Category] = {}
     assignment: dict[str, str] = {}
     tasks = {}
     done = []
     for oid in scene.ids():
-        box = by_key.get(oid)
-        if box is None:
+        bin_id = by_key.get(oid)
+        if bin_id is None:
             continue
-        obj, bin_ = scene.objects[oid], by_id[box.bin]
+        obj, bin_ = scene.objects[oid], by_id[bin_id]
         if bin_.contains(obj.xyz):
             done.append(oid)
             continue
-        cat = f"to_{bin_.id}"
-        categories.setdefault(cat, Category(cat, f"tags listed for {bin_.id}", bin_.id))
-        assignment[oid] = cat
-        for t in sort_steps(obj, cat, bin_):
+        cat = _bin_category(bin_id)
+        categories.setdefault(cat.name, cat)
+        assignment[oid] = cat.name
+        for t in sort_steps(obj, cat.name, bin_):
             tasks[t.id] = t
     graph = TaskGraph(name=name, tasks=tasks)
     graph.validate()
     return Decomposition(Sorting(categories, assignment), graph, done, attempts=0)
 
 
-def tag_decomposer(bins: list[Any], config: TagConfig) -> Any:
+def tag_decomposer(bins: list[Bin], config: TagConfig) -> Decomposer:
     """A perception.decomposer.Decomposer that sorts from the tag config instead of asking a VLM,
     so `perception.rescan` (new, moved, dropped boxes) works the same way with tags. Only boxes
     listed with a "bin" are work; every other tag is left alone, as in tag_sorting."""
-    from hfteama.perception.decomposer import Category, Decomposer, Sorting
-
     by_key = {tag_key(t): b.bin for t, b in config.boxes.items() if b.bin}
 
     class TagDecomposer(Decomposer):
@@ -204,20 +219,15 @@ def tag_decomposer(bins: list[Any], config: TagConfig) -> Any:
 
         def categorize(
             self, image: Any, scene: Scene, object_ids: list[str], fixed: Any = None
-        ) -> tuple[Any, int]:
+        ) -> tuple[Sorting, int]:
             categories = dict(fixed or {})
             assignment = {}
             for oid in object_ids:
-                bin_id = by_key[oid]
-                cat = f"to_{bin_id}"
-                categories.setdefault(cat, Category(cat, f"tags listed for {bin_id}", bin_id))
-                assignment[oid] = cat
+                cat = _bin_category(by_key[oid])
+                categories.setdefault(cat.name, cat)
+                assignment[oid] = cat.name
             return Sorting(categories, assignment), 0
 
     dec = TagDecomposer(None, bins)  # type: ignore[arg-type]
-    for bin_id in by_key.values():
-        if bin_id not in dec.bins_by_id:
-            raise ValueError(
-                f"tag config names unknown bin {bin_id!r} (bins: {sorted(dec.bins_by_id)})"
-            )
+    _check_bins(by_key.values(), bins)
     return dec

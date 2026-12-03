@@ -271,15 +271,19 @@ class FakeVLM:
 
 
 class ParseError(ValueError):
-    pass
+    """A model answer that is not in the asked-for format (sent back to the model)."""
+
+
+def answer_body(text: str) -> str:
+    """A model answer without its <think> blocks; only the inside of a ```json fence if any."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL)
+    return fenced.group(1) if fenced else text
 
 
 def parse_json(text: str) -> dict[str, Any]:
     """The JSON object in a model answer (tolerates <think> blocks and ```json fences)."""
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL)
-    if fenced:
-        text = fenced.group(1)
+    text = answer_body(text)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
         raise ParseError("no JSON object in the answer")

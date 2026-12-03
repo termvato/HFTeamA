@@ -11,15 +11,14 @@ Yaw (Blockers #4): for elongated objects the VLM also gives two points at the en
 axis (`axis_2d`); both are projected the same way and their direction is the object's yaw, which
 the decomposer passes on as `pick_yaw_deg`. Without them (round objects, or a malformed axis)
 the object gets the identity orientation and no yaw: the pick skill keeps its default heading.
-Qwen3-VL gives points on a relative 0..1000 scale, which
-also makes them independent of the safeguard's image downscaling.
+Qwen3-VL gives points on a relative 0..1000 scale, which also makes them independent of the
+safeguard's image downscaling.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import re
 from typing import Any
 
 import numpy as np
@@ -28,7 +27,7 @@ from hfteama.perception.annotate import to_pil
 from hfteama.perception.frames import Calibration
 from hfteama.perception.prompts import POINT_SYSTEM, point_prompt
 from hfteama.perception.scene import Detection
-from hfteama.perception.vlm import VLM, ParseError
+from hfteama.perception.vlm import VLM, ParseError, answer_body
 
 
 class DetectionError(RuntimeError):
@@ -46,18 +45,11 @@ def _is_point(pt: Any) -> bool:
     )
 
 
-def parse_points(text: str) -> list[tuple[str, Point]]:
-    """(label, (x, y)) from {"objects": [...]} or a bare list of {"label", "point_2d"} items."""
-    return [(label, pt) for label, pt, _ in parse_objects(text)]
-
-
 def parse_objects(text: str) -> list[tuple[str, Point, tuple[Point, Point] | None]]:
-    """(label, centre, long-axis end points or None) per object. A malformed optional
-    `axis_2d` is ignored (the object keeps its centre, without yaw), never a parse error."""
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL)
-    if fenced:
-        text = fenced.group(1)
+    """(label, centre, long-axis end points or None) per object, from {"objects": [...]} or a
+    bare list of {"label", "point_2d"} items. A malformed optional `axis_2d` is ignored (the
+    object keeps its centre, without yaw), never a parse error."""
+    text = answer_body(text)
     starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
     if not starts:
         raise ParseError("no JSON in the answer")

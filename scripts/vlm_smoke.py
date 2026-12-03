@@ -11,12 +11,10 @@ the grouping follows colour. With --image, runs the same pipeline on a real phot
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import math
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +33,7 @@ from hfteama.perception import (
     load_bins,
 )
 from hfteama.perception.annotate import label_objects
+from hfteama.perception.camera import load
 from hfteama.registry import load_catalog
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,18 +48,14 @@ BLOCKS = [  # (colour, rgb, table x, y)
 ]
 
 
-def project(cal: Calibration, x: float, y: float, z: float) -> tuple[float, float]:
-    p = np.linalg.inv(cal.T_table_cam) @ np.array([x, y, z, 1.0])
-    uvw = np.asarray(cal.K) @ p[:3]
-    return float(uvw[0] / uvw[2]), float(uvw[1] / uvw[2])
-
-
 def render(cal: Calibration, bins) -> Image.Image:
     img = Image.new("RGB", tuple(cal.image_size), (155, 150, 140))
     d = ImageDraw.Draw(img)
 
     def square(x, y, z, half, **kw):
-        corners = [project(cal, x + sx * half, y + sy * half, z) for sx, sy in ((-1, -1), (1, 1))]
+        corners = [
+            cal.table_to_pixel(x + sx * half, y + sy * half, z) for sx, sy in ((-1, -1), (1, 1))
+        ]
         (u0, v0), (u1, v1) = corners
         d.rectangle((min(u0, u1), min(v0, v1), max(u0, u1), max(v0, v1)), **kw)
 
@@ -70,24 +65,6 @@ def render(cal: Calibration, bins) -> Image.Image:
     for _, rgb, x, y in BLOCKS:
         square(x, y, BLOCK, BLOCK / 2, fill=rgb, outline=(25, 25, 25), width=2)
     return img
-
-
-def load_image(src: str) -> Image.Image:
-    """A photo file, a JPEG URL, or the first frame of an MJPEG stream (multipart JPEGs)."""
-    if not src.startswith(("http://", "https://")):
-        return Image.open(src).convert("RGB")
-    buf = b""
-    with urllib.request.urlopen(src, timeout=10) as r:
-        while len(buf) < 5_000_000:
-            chunk = r.read(65536)
-            if not chunk:
-                break
-            buf += chunk
-            start = buf.find(b"\xff\xd8")
-            end = buf.find(b"\xff\xd9", start + 2) if start >= 0 else -1
-            if end >= 0:
-                return Image.open(io.BytesIO(buf[start : end + 2])).convert("RGB")
-    raise SystemExit(f"no JPEG frame from {src}")
 
 
 def pixel_calibration() -> Calibration:
@@ -119,7 +96,7 @@ def main() -> int:
 
     bins = load_bins(a.bins)
     if a.image:
-        image = load_image(a.image)
+        image = load(a.image)  # a photo file, a JPEG URL or the first frame of an MJPEG stream
         cal = Calibration.load(a.camera, load_catalog(a.arms)) if a.camera else pixel_calibration()
     else:
         cal = Calibration.load(
@@ -135,10 +112,11 @@ def main() -> int:
     try:
         t0 = time.monotonic()
         detector = VLMPointDetector(
-            vlm, cal, object_height_m=1.0 if pixels_only else BLOCK, merge_radius_m=0.02
+            vlm,
+            cal,
+            object_height_m=1.0 if pixels_only else BLOCK,
+            merge_radius_m=10.0 if pixels_only else 0.02,  # pixels without a calibration
         )
-        if pixels_only:
-            detector.merge_radius_m = 10.0  # pixels
         scene = build_scene(detector.detect(image), cal, match_radius=0.05)
         print(f"loaded as {vlm.loaded_as}; detect {time.monotonic() - t0:.1f} s incl. load")
         print("  stats:", {k: round(v, 2) for k, v in vlm.last_stats.items()})

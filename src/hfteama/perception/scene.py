@@ -51,10 +51,13 @@ class SceneObject:
     @property
     def yaw_deg(self) -> float | None:
         """Yaw of the object's x axis about table z, degrees in (-180, 180]; None if unknown."""
-        if not self.has_yaw:
-            return None
-        w, x, y, z = self.quat_wxyz
-        return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+        return quat_yaw_deg(self.quat_wxyz) if self.has_yaw else None
+
+
+def quat_yaw_deg(quat_wxyz: tuple[float, float, float, float]) -> float:
+    """Yaw about z of an orientation (w, x, y, z), degrees in (-180, 180]."""
+    w, x, y, z = quat_wxyz
+    return math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 
 
 def axis_deg(deg: float) -> float:

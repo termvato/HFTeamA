@@ -49,10 +49,9 @@ import math
 import os
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 from hfteama.events import Event
 from hfteama.executor import PLACE_SKILLS
@@ -76,14 +75,12 @@ def prefer_nearest(
     duration times this, so the planner gives each object to its nearest arm and only falls back
     to a farther one when the nearest is gone or would idle far longer than the batch. Steps that
     must run on the same arm (`same_arm_as`) share one nearest arm. 1 = off."""
-    from dataclasses import replace
-
-    from hfteama.registry.reachability import _same_arm_groups, task_points
+    from hfteama.registry.reachability import same_arm_groups, task_points
 
     by_id = {a.arm_id: a for a in arms}
     nearest: dict[str, str] = {}
     if far_factor > 1.0:
-        for group in _same_arm_groups(graph):
+        for group in same_arm_groups(graph):
             roots = [tid for tid in group if graph.tasks[tid].same_arm_as is None] or sorted(group)
             pts = next((p for t in roots if (p := task_points(graph.tasks[t]))), [])
             allowed = graph.tasks[roots[0]].allowed_arms
@@ -140,13 +137,7 @@ class LivePipeline:
         self.detector = detector
         use_tags = detector == "tags" or (detector in ("auto", "sorter") and "tags" in self.cfg)
         self.tags = TagConfig.from_dict(self.cfg["tags"]) if use_tags else None
-        # every box listed with a bin, and only listed boxes counted: no VLM needed at all
-        self.no_vlm = (
-            self.tags is not None
-            and self.tags.only_listed
-            and bool(self.tags.boxes)
-            and all(b.bin for b in self.tags.boxes.values())
-        )
+        self.no_vlm = self.tags is not None and self.tags.sorts_without_vlm
         self.travel_s_per_m = travel_s_per_m or None
         self.clearance_m = clearance_m or None
         self.image_side = image_side
@@ -176,16 +167,9 @@ class LivePipeline:
     def calibrate(self, image: Any) -> Any:
         """Camera pose from the table markers. Done once: the camera is fixed, and later frames
         may have arms over the markers."""
-        from hfteama.perception.markers import calibrate_from_markers
+        from hfteama.perception.markers import calibrate_table
 
-        mk = self.cfg["markers"]
-        m = calibrate_from_markers(
-            np.asarray(image),
-            mk["size_m"],
-            mk.get("reference_id"),
-            dictionary=mk["dictionary"],
-            only_ids=mk.get("table_ids"),
-        )
+        m = calibrate_table(image, self.cfg["markers"])
         self.calib = m.calib
         self._table_markers = tuple(m.markers)
         return m

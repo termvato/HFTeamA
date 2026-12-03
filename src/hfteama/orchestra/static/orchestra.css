@@ -2,7 +2,7 @@
    figures strip, one card per arm node with its SO-101 drawn live, then plan, table and activity.
    Colour carries state only where something needs attention (ISA-101 practice): red = lost /
    failed / real arms, amber = stopping, slow, near a joint limit; green = done; blue = working.
-   Arm colours (black node A, green node B) appear only on the arm itself and its swatches.
+   Arm colours (green node A, black node B) appear only on the arm itself and its swatches.
    Every state also has a word. */
 
 :root {
@@ -70,7 +70,6 @@ h1, h2, h3, p { margin: 0; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sub { color: var(--muted); font-size: 13px; }
-.tnum { font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ layout */
 

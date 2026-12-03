@@ -555,12 +555,14 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input) -> in
         print(f"estimate: finish in {plan.makespan:.0f} s; limit: {plan.binding or 'n/a'}")
         rig = _RealRig(ex, watcher, made, arm_ids or list(known.values()), stop_requested.set)
         if args.view:
+            from hfteama.orchestra.server import LOOPBACK
+
             _serve(log, ex, watcher, rig, clock, args)
             local = f"http://127.0.0.1:{args.port}/"
             if args.token:
                 local += f"?token={args.token}"
             print(f"dashboard: {local}  (Go there starts the run; Stop all = slow stop, then park)")
-            if args.host not in ("127.0.0.1", "localhost", "::1"):
+            if args.host not in LOOPBACK:
                 print(
                     f"other laptops (view only, no buttons): http://{_lan_ip()}:{args.port}/  "
                     "(same network; allow Python through the Windows firewall if asked)"
@@ -623,7 +625,7 @@ def _park_all(
 
 def _serve(log, ex, watcher, rig, clock, args) -> None:
     from hfteama.orchestra import StateHub
-    from hfteama.orchestra.server import start
+    from hfteama.orchestra.server import LOOPBACK, start
 
     hub = StateHub(
         log,
@@ -636,13 +638,12 @@ def _serve(log, ex, watcher, rig, clock, args) -> None:
         watching=args.watch,
         task_name=Path(args.task).stem,
     )
-    host = getattr(args, "host", "127.0.0.1")
-    if host not in ("127.0.0.1", "localhost", "::1") and not getattr(args, "token", None):
+    if args.host not in LOOPBACK and not args.token:
         import secrets
 
         # on the network the buttons (Go, Stop all, Plug) need a token; viewing does not
         args.token = secrets.token_urlsafe(8)
-    start(hub, rig, host, args.port, getattr(args, "token", None))
+    start(hub, rig, args.host, args.port, args.token)
 
 
 def _lan_ip() -> str:

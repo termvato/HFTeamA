@@ -11,17 +11,7 @@
   'use strict';
   const O = (window.Orchestra = window.Orchestra || {});
   const D2R = Math.PI / 180;
-
-  // Menagerie SO-101 joint limits [rad], same as src/hfteama/arms/kinematics.py LIMITS_RAD.
-  const LIMITS = [
-    [-1.91986, 1.91986], // shoulder_pan
-    [-1.7453293, 1.7453293], // shoulder_lift
-    [-1.69, 1.69], // elbow_flex
-    [-1.658063, 1.658063], // wrist_flex
-    [-2.7438473, 2.8412063], // wrist_roll
-    [-0.174533, 1.7453292], // gripper
-  ];
-  O.LIMITS = LIMITS;
+  const LIMITS = O.LIMITS; // js/arm.js, loaded first
   const REACH = { r_min: 0.14, r_max: 0.42, pan_offset: 0.0388, pan_limit: 110 * D2R };
   const PICK_S = 5.0;
   const PLACE_S = 4.0;
@@ -132,8 +122,8 @@
         const pa = panAxis(c);
         arms[c.arm_id] = {
           c, order: i, node_state: 'known', connected: false, joined: false, parking: false,
-          run: null, held: null, joined_at: null, left_at: null, ok: 0, failed: 0, reason: null,
-          history: [], failNext: false, startingUntil: 0, parkUntil: 0, unblocked: 0,
+          run: null, held: null, left_at: null, ok: 0, failed: 0, reason: null,
+          failNext: false, startingUntil: 0, parkUntil: 0, unblocked: 0,
           q: PARK_Q.slice(), tcp: [pa[0] + 0.15 * Math.cos(c.yaw * D2R), pa[1] + 0.15 * Math.sin(c.yaw * D2R), 0.16],
           hb: 0.05, ik: null,
         };
@@ -231,7 +221,7 @@
           if (p.state === 'pending' && !others.some((c) => reaches(c, o.xyz)) && reaches(a.c, o.xyz)) a.unblocked += 2;
         });
       }
-      Object.assign(a, { node_state: 'ready', connected: true, joined: true, parking: false, joined_at: S.now, left_at: null, reason: null });
+      Object.assign(a, { node_state: 'ready', connected: true, joined: true, parking: false, left_at: null, reason: null });
       a.hb = 0.05;
       if (!quiet) feed(`Arm ${id} joined${a.unblocked ? `: ${a.unblocked} more steps within reach` : ''}`, 'info');
       if (before) replanned(`Arm ${id} joined`, before, a.unblocked);
@@ -275,7 +265,6 @@
           S.tasks[step.partner].arm = null;
         }
         if (S.bowlBy === step.id) S.bowlBy = null;
-        a.history.unshift({ task: step.id, outcome: 'moved' });
         bar(a, 'failed');
         a.run = null;
       }
@@ -379,7 +368,6 @@
         a.failNext = false;
         a.failed += 1;
         step.retries += 1;
-        a.history.unshift({ task: step.id, outcome: 'failed' });
         if (step.retries > MAX_RETRIES) {
           step.state = 'failed';
           S.tasks['place_' + step.object].state = 'failed';
@@ -392,14 +380,12 @@
       } else {
         step.state = 'done';
         a.ok += 1;
-        a.history.unshift({ task: step.id, outcome: 'ok' });
         if (step.skill === 'pick') a.held = 'place_' + step.object;
         else {
           a.held = null;
           feed(`${step.label} is in the bowl (${a.c.arm_id})`, 'ok');
         }
       }
-      a.history = a.history.slice(0, 10);
       a.node_state = 'ready';
       if (Object.values(S.tasks).every((t) => t.state === 'done' || t.state === 'failed')) {
         S.phase = 'finished';
@@ -465,8 +451,7 @@
       const dt = Math.min(0.5, (wall - lastWall) / 1000) * speed;
       lastWall = wall;
       S.story += dt;
-      if (S.phase === 'running' && !S.paused) S.now += dt;
-      else if (S.phase === 'running' && S.paused) S.now += dt; // the clock runs on while paused
+      if (S.phase === 'running') S.now += dt; // the clock runs on while paused
       story();
       Object.values(S.arms).forEach((a) => {
         if (a.node_state === 'starting' && S.now >= a.startingUntil) joinNow(a.c.arm_id);
@@ -528,20 +513,14 @@
           node_state: a.joined && a.parking ? 'parking' : a.node_state, backend: 'demo', connected: a.connected, joined: a.joined, parking: a.parking,
           task, held: a.held ? { task: a.held, label: S.tasks[a.held].label } : null,
           waiting_for: a.held && !run && S.bowlBy ? 'bowl' : null,
-          heartbeat_age_s: live ? a.hb : null, joined_at: a.joined_at, left_at: a.left_at,
-          steps_ok: a.ok, steps_failed: a.failed, last_reason: a.reason, unblocked: a.unblocked,
-          history: a.history.slice(), fail_armed: a.failNext,
+          heartbeat_age_s: live ? a.hb : null, left_at: a.left_at,
+          steps_ok: a.ok, steps_failed: a.failed, last_reason: a.reason,
           joints: a.node_state === 'known' ? null : { q: a.q.slice(), stale: a.node_state === 'lost' || a.node_state === 'removed' },
           tcp: a.tcp.slice(), target: a.target || null,
           ik: run ? a.ik : null,
-          reach: { r_min: REACH.r_min, r_max: REACH.r_max },
         };
       });
-      const counts = {
-        known: nodes.length,
-        connected: nodes.filter((n) => n.connected).length,
-        joined: joined.length,
-      };
+      const counts = { known: nodes.length, joined: joined.length };
       return {
         source: 'demo', connected: true, updated: Date.now(), backend: 'demo',
         task: {
@@ -598,15 +577,13 @@
         const a = S.arms[args.arm];
         if (!a || !a.joined) out = { accepted: false, message: 'Arm not in the run' };
         else { a.failNext = true; out.message = `${args.arm}: next pick will fail (grasp)`; }
-      } else if (name === 'reset') { reset(); out.message = 'Demo reset'; }
-      else out = { accepted: false, message: `Unknown command ${name}` };
+      } else out = { accepted: false, message: `Unknown command ${name}` };
       if (listener) listener(model());
       return Promise.resolve(out);
     }
 
     reset();
     return {
-      kind: 'demo',
       start(onModel) {
         listener = onModel;
         lastWall = performance.now();

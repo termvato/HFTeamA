@@ -16,7 +16,7 @@ from hfteama.perception import (  # noqa: E402
     tag_sorting,
 )
 from hfteama.perception.markers import calibrate_from_markers  # noqa: E402
-from hfteama.perception.tags import tag_yaw_deg  # noqa: E402
+from hfteama.perception.scene import quat_yaw_deg  # noqa: E402
 
 W, H, F = 1920, 1080, 1400.0
 TABLE = {0: (0.0, 0.0, 0.0), 2: (-0.10, 0.37, 1.0), 3: (0.62, 0.02, 178.0)}  # 4x4, 7 cm, z = 0
@@ -88,7 +88,7 @@ def test_tags_give_box_position_yaw_and_id() -> None:
         o = scene.objects[f"tag_{tid:02d}"]
         assert math.dist(o.xyz[:2], (x, y)) < 0.005, tid
         assert o.xyz[2] == pytest.approx(BOX_H / 2)
-        assert abs((tag_yaw_deg(o.quat_wxyz) - yaw + 180) % 360 - 180) < 2.0, tid
+        assert abs((quat_yaw_deg(o.quat_wxyz) - yaw + 180) % 360 - 180) < 2.0, tid
     assert scene.objects["tag_05"].label == "small red box"
     assert scene.objects["tag_09"].label == "box with tag 9"
 
@@ -136,3 +136,11 @@ def test_unknown_bin_is_refused() -> None:
     cfg = TagConfig(boxes={5: TagBox(bin="nowhere")})
     with pytest.raises(ValueError, match="unknown bin"):
         tag_sorting(build_scene([], calib(render({}))), BINS, cfg)
+
+
+def test_sorts_without_vlm_only_when_every_listed_box_has_a_bin() -> None:
+    listed = {5: TagBox(bin="bowl"), 6: TagBox(bin="bowl")}
+    assert TagConfig(only_listed=True, boxes=listed).sorts_without_vlm
+    assert not TagConfig(only_listed=False, boxes=listed).sorts_without_vlm  # unlisted tags count
+    assert not TagConfig(only_listed=True, boxes={**listed, 7: TagBox()}).sorts_without_vlm
+    assert not TagConfig(only_listed=True).sorts_without_vlm

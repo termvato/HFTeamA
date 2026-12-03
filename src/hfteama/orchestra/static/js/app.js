@@ -1,5 +1,6 @@
-/* Orchestra screen: 30 % robots and status, 70 % the task on top and one card per robot that has
- * joined it. Renders one screen model (from js/live.js or js/demo.js); never talks to arms itself.
+/* Orchestra screen: the robots and their status on the left; on the right the task on top and one
+ * card per robot that has joined it. Renders one screen model (from js/live.js or js/demo.js);
+ * never talks to arms itself.
  *
  * URL options:  ?demo=1  demo data even if the API answers   ?autoplay=once|loop  scripted story
  *               ?speed=2 demo clock speed-up                  ?api=http://host:8050  API base URL
@@ -19,11 +20,16 @@
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   };
   const clock = O.clock;
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  O.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = O.esc;
   const deg = (r) => (r * 180) / Math.PI;
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const nm = (id) => O.armName(id); // display name: Arm Node A / B (ids stay as configured)
   const rn = (s) => O.rename(s);
+  // the display name, with the configured id in small type when they differ
+  const nameHTML = (id) => (nm(id) === id ? esc(id) : `${esc(nm(id))}<small>${esc(id)}</small>`);
+  const isReal = (backend) => backend === 'real' || backend === 'sorter';
+  const countState = (objs, ...states) => objs.filter((o) => states.includes(o.state)).length;
 
   function store(key, value) {
     try {
@@ -71,12 +77,14 @@
   let lastJoined = null;
   let busyCmd = false;
 
+  // Only touch the DOM when the content changes (the screen re-renders several times a second).
   function setHTML(el, html) {
     if (el._html !== html) {
       el.innerHTML = html;
       el._html = html;
     }
   }
+  O.setHTML = setHTML;
   function setText(el, text) {
     if (el.textContent !== text) el.textContent = text;
   }
@@ -116,7 +124,7 @@
       b.querySelector('.r-glyph').style.setProperty('--sw', n.color);
       li._arm.paint(n.arm_id, n.color);
       li._arm.update(n.joints && n.joints.q);
-      setHTML(b.querySelector('.r-id'), nm(n.arm_id) === n.arm_id ? esc(n.arm_id) : `${esc(nm(n.arm_id))}<small>${esc(n.arm_id)}</small>`);
+      setHTML(b.querySelector('.r-id'), nameHTML(n.arm_id));
       const st = b.querySelector('.st');
       st.dataset.tone = tone;
       setText(st, word);
@@ -170,8 +178,8 @@
     $('prog-bar').classList.toggle('done', r.phase === 'finished');
     let prog = `${m.task.done} of ${m.task.total} steps`;
     if (objs.length) {
-      const done = objs.filter((o) => o.state === 'done').length;
-      const out = objs.filter((o) => o.state === 'out_of_reach').length;
+      const done = countState(objs, 'done');
+      const out = countState(objs, 'out_of_reach');
       prog = `${done} of ${plural(objs.length, 'object')} sorted${out ? ` · ${out} out of reach` : ''}`;
     }
     setText($('prog-text'), prog);
@@ -194,7 +202,7 @@
     }
     const limit = [r.limit, r.unblocked_note].filter(Boolean).join(' ');
     setText($('limit'), r.phase === 'finished' ? '' : rn(limit));
-    $('real-banner').hidden = m.backend !== 'real';
+    $('real-banner').hidden = !isReal(m.backend);
   }
 
   // ------------------------------------------------------------------ figures strip
@@ -208,9 +216,9 @@
 
     const objs = t.objects || [];
     if (objs.length) {
-      const done = objs.filter((o) => o.state === 'done').length;
-      const out = objs.filter((o) => o.state === 'out_of_reach').length;
-      const moving = objs.filter((o) => o.state === 'picking' || o.state === 'placing' || o.state === 'held').length;
+      const done = countState(objs, 'done');
+      const out = countState(objs, 'out_of_reach');
+      const moving = countState(objs, 'picking', 'placing', 'held');
       setText($('k-obj-h'), 'Objects sorted');
       setHTML($('k-obj'), `${done}<small>/${objs.length}</small>`);
       setText($('k-obj-sub'), out ? `${out} out of reach` : moving ? `${moving} in hand` : 'all within reach');
@@ -286,8 +294,8 @@
     setText(stage.querySelector('.grip-v'), q && q.length > 5 ? `${Math.round((100 * (q[5] - lo)) / (hi - lo))}% open` : '—');
     const tag = stage.querySelector('.tag');
     const be = m.source === 'demo' ? 'demo' : n.backend || '';
-    setText(tag, be === 'real' || be === 'sorter' ? 'Real SO-101' : be ? `${be} · SO-101` : 'SO-101');
-    tag.classList.toggle('real', be === 'real' || be === 'sorter');
+    setText(tag, isReal(be) ? 'Real SO-101' : be ? `${be} · SO-101` : 'SO-101');
+    tag.classList.toggle('real', isReal(be));
     const hb = n.heartbeat_age_s != null && !gone
       ? `<span title="Time since the arm last answered; dropped after 1.5 s">♥ <b class="${n.heartbeat_age_s > 0.75 ? 'bad' : ''}">${Math.round(n.heartbeat_age_s * 1000)} ms</b></span>`
       : '';
@@ -369,7 +377,7 @@
       const [word, tone] = stateOf(n);
       c.dataset.tone = tone;
       c.querySelector('.sw').style.background = n.color;
-      setHTML(c.querySelector('h3'), nm(n.arm_id) === n.arm_id ? esc(n.arm_id) : `${esc(nm(n.arm_id))}<small>${esc(n.arm_id)}</small>`);
+      setHTML(c.querySelector('h3'), nameHTML(n.arm_id));
       const st = c.querySelector('.st');
       st.dataset.tone = tone;
       setText(st, word);
@@ -435,7 +443,7 @@
   function readColors() {
     const s = getComputedStyle(document.documentElement);
     const v = (k) => s.getPropertyValue(k).trim();
-    colors = { line: v('--active'), warn: v('--warn'), faint: v('--faint'), grid: v('--line'), stale: v('--faint') };
+    colors = { line: v('--active'), warn: v('--warn'), grid: v('--line'), stale: v('--faint') };
   }
 
   function renderJoints(c, n, m) {
@@ -568,7 +576,7 @@
   function render(m) {
     M = m;
     if (!colors) readColors();
-    // the node's own colour (black A, green B), whatever the source sent
+    // the node's own colour (green A, black B), whatever the source sent
     m.nodes.forEach((n) => { n.color = O.armColor(n.arm_id, n.color); });
     renderConn(m);
     renderLeft(m);
@@ -636,7 +644,7 @@
     });
   }
 
-  const realArms = () => M && (M.backend === 'real' || M.backend === 'sorter');
+  const realArms = () => M && isReal(M.backend);
 
   async function plugNext(armId) {
     const id = typeof armId === 'string' ? armId : (M && (M.nodes.find((n) => !n.connected && !n.joined) || {}).arm_id);

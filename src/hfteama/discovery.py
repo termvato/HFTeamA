@@ -33,10 +33,10 @@ from typing import Any, Protocol
 
 log = logging.getLogger(__name__)
 
-# Windows error codes that mean "no device behind this port". 5 (access denied = another program has
-# it open) is deliberately not here: that port is real.
-GONE_WINERRORS = {1, 2, 3, 31, 433, 1167}  # incorrect function, not found, path, not functioning,
-# no such device, device not connected
+# Windows error codes that mean "no device behind this port": incorrect function, file not found,
+# path not found, device not functioning, no such device, device not connected. 5 (access denied:
+# another program has it open) is deliberately not here: that port is real.
+GONE_WINERRORS = {1, 2, 3, 31, 433, 1167}
 GONE_WORDS = ("Incorrect function", "cannot find the file", "No such file", "No such device")
 
 
@@ -185,12 +185,12 @@ class ArmWatcher:
         with self._lock:
             return set(self._present)
 
-    # ---- polling
-
     def ghosts(self) -> set[str]:
         """Known arm ids the system lists but whose port does not answer (stale entries)."""
         with self._lock:
             return set(self._ghosts)
+
+    # ---- polling
 
     def _answers(self, serial: str) -> bool:
         if self.verify is None:
