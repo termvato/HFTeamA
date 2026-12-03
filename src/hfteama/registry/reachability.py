@@ -36,7 +36,8 @@ def arms_reaching(task: Task, arms: Iterable[ArmNode]) -> set[str]:
     }
 
 
-def _same_arm_groups(graph: TaskGraph) -> list[set[str]]:
+def same_arm_groups(graph: TaskGraph) -> list[set[str]]:
+    """Task ids that must run on one arm (linked by same_arm_as, transitively): union-find."""
     parent = {tid: tid for tid in graph.tasks}
 
     def find(x: str) -> str:
@@ -116,7 +117,7 @@ def resolve(
     """
     arms = list(arms)
     allowed = {tid: arms_reaching(t, arms) for tid, t in graph.tasks.items()}
-    for group in _same_arm_groups(graph):
+    for group in same_arm_groups(graph):
         common = set.intersection(*(allowed[tid] for tid in group))
         for tid in group:
             allowed[tid] = common

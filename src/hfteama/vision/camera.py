@@ -52,20 +52,17 @@ WINDOWS = sys.platform == "win32"
 
 
 def dshow_devices() -> list[str]:
-    """Windows: DirectShow video device names, in the order OpenCV's CAP_DSHOW indexes them."""
+    """Windows: DirectShow video device names, in the order OpenCV's CAP_DSHOW indexes them
+    (ffmpeg's device list). Empty if ffmpeg is missing or does not answer."""
     try:
         import imageio_ffmpeg
 
         ff = imageio_ffmpeg.get_ffmpeg_exe()
-    except ImportError:
+        cmd = [ff, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"]
+        out = subprocess.run(cmd, capture_output=True, timeout=10, check=False).stderr
+    except (ImportError, OSError, subprocess.TimeoutExpired):
         return []
-    out = subprocess.run(
-        [ff, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stderr
-    return re.findall(r'"([^"]+)" \(video\)', out)
+    return re.findall(r'"([^"]+)" \(video\)', out.decode(errors="replace"))
 
 
 def find_device_windows(name: str) -> str | None:

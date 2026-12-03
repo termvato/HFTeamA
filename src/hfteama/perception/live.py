@@ -78,12 +78,12 @@ def prefer_nearest(
     must run on the same arm (`same_arm_as`) share one nearest arm. 1 = off."""
     from dataclasses import replace
 
-    from hfteama.registry.reachability import _same_arm_groups, task_points
+    from hfteama.registry.reachability import same_arm_groups, task_points
 
     by_id = {a.arm_id: a for a in arms}
     nearest: dict[str, str] = {}
     if far_factor > 1.0:
-        for group in _same_arm_groups(graph):
+        for group in same_arm_groups(graph):
             roots = [tid for tid in group if graph.tasks[tid].same_arm_as is None] or sorted(group)
             pts = next((p for t in roots if (p := task_points(graph.tasks[t]))), [])
             allowed = graph.tasks[roots[0]].allowed_arms
