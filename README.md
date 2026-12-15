@@ -116,7 +116,7 @@ sources: [`research/`](research/).
 - Place steps that lock the shared area only for the drop, to cut waiting at the tray.
 
 The rest of this README is the working manual: how the system fits together, and how to set up
-and run every part. Plan and teams: [`docs/plan.md`](docs/plan.md). Status: [`STATUS.md`](STATUS.md).
+and run every part. Plan and teams: [`docs/plan.md`](docs/plan.md).
 
 ## How it works
 
